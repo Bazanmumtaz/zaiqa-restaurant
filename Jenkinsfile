@@ -1,4 +1,3 @@
-
 pipeline {
     agent any
 
@@ -22,6 +21,20 @@ pipeline {
 
                     docker run --rm \
                         -v "$WORKSPACE/backend:/app" \
+                        -w /app \
+                        node:20-alpine \
+                        sh -c 'npm ci && npm test'
+                '''
+            }
+        }
+
+        stage('Frontend Tests') {
+            steps {
+                sh '''
+                    set -eu
+
+                    docker run --rm \
+                        -v "$WORKSPACE/frontend:/app" \
                         -w /app \
                         node:20-alpine \
                         sh -c 'npm ci && npm test'
