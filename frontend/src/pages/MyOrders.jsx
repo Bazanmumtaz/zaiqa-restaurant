@@ -66,7 +66,7 @@ export default function MyOrders() {
                   <td>{(o.items || []).reduce((a, i) => a + Number(i.quantity), 0)} item(s)</td>
                   <td><strong>{formatPKR(o.total)}</strong></td>
                   <td><StatusBadge status={o.status} /></td>
-                  <td><Link to={`/track/${o.order_number}`}>Track</Link></td>
+                  <td><Link to={`/track/${o.id}`}>Track</Link></td>
                 </tr>
               ))}
             </tbody>
