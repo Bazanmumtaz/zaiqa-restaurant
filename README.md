@@ -117,3 +117,4 @@ and DB routes return a graceful 500.
 See `VERIFICATION.md` — what was actually run on the build machine, what
 passed, and the honest gaps (no live MySQL or Docker on the build machine,
 so schema/seed were never executed live).
+Automatic Jenkins deployment test.
