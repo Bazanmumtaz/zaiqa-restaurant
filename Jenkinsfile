@@ -37,9 +37,7 @@ pipeline {
                     DEPLOY_DIR=/home/ubuntu/zaiqa-restaurant
 
                     echo "Updating production source code..."
-                    git -C "$DEPLOY_DIR" fetch origin main
-                    git -C "$DEPLOY_DIR" merge --ff-only origin/main
-
+                    sudo -n /usr/local/sbin/zaiqa-update-source
                     cd "$DEPLOY_DIR"
 
                     echo "Validating Docker Compose..."
