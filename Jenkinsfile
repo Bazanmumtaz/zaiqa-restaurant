@@ -44,72 +44,104 @@ pipeline {
 
         stage('Deploy to EC2') {
             steps {
-                sh '''
-                    set -eu
+                script {
+                    try {
+                        sh '''
+                            set -eu
 
-                    DEPLOY_DIR=/home/ubuntu/zaiqa-restaurant
+                            DEPLOY_DIR=/home/ubuntu/zaiqa-restaurant
 
-                    echo "Updating production source code..."
-                    sudo -n /usr/local/sbin/zaiqa-update-source
-                    cd "$DEPLOY_DIR"
+                            echo "Updating production source..."
+                            sudo -n /usr/local/sbin/zaiqa-update-source
 
-                    echo "Validating Docker Compose..."
-                    docker compose config -q
+                            cd "$DEPLOY_DIR"
 
-                    echo "Checking MySQL health..."
-                    DB_STATUS=$(docker inspect --format '{{.State.Health.Status}}' zaiqa-db)
+                            NEW_COMMIT=$(git rev-parse HEAD)
+                            echo "Deployment commit: $NEW_COMMIT"
 
-                    if [ "$DB_STATUS" != "healthy" ]; then
-                        echo "MySQL is not healthy. Stopping deployment."
-                        exit 1
-                    fi
+                            echo "Validating Docker Compose..."
+                            docker compose config -q
 
-                    echo "Building backend..."
-                    docker compose build backend
+                            echo "Checking MySQL health..."
+                            DB_STATUS=$(docker inspect --format '{{.State.Health.Status}}' zaiqa-db)
 
-                    echo "Building frontend..."
-                    docker compose build frontend
+                            if [ "$DB_STATUS" != "healthy" ]; then
+                                echo "ERROR: MySQL is not healthy."
+                                exit 1
+                            fi
 
-                    echo "Deploying backend..."
-                    docker compose up -d --no-deps backend
+                            echo "Building backend..."
+                            docker compose build backend
 
-                    echo "Waiting for backend health..."
+                            echo "Building frontend..."
+                            docker compose build frontend
 
-                    BACKEND_HEALTHY=false
+                            echo "Deploying backend..."
+                            docker compose up -d --no-deps --force-recreate backend
 
-                    for attempt in $(seq 1 60); do
-                        STATUS=$(docker inspect --format '{{.State.Health.Status}}' zaiqa-backend)
+                            echo "Waiting for backend health..."
+                            BACKEND_HEALTHY=false
 
-                        if [ "$STATUS" = "healthy" ]; then
-                            BACKEND_HEALTHY=true
-                            break
-                        fi
+                            for attempt in $(seq 1 60); do
+                                STATUS=$(docker inspect --format '{{.State.Health.Status}}' zaiqa-backend)
 
-                        if [ "$STATUS" = "unhealthy" ]; then
-                            docker logs --tail 50 zaiqa-backend
-                            exit 1
-                        fi
+                                if [ "$STATUS" = "healthy" ]; then
+                                    BACKEND_HEALTHY=true
+                                    break
+                                fi
 
-                        sleep 5
-                    done
+                                if [ "$STATUS" = "unhealthy" ]; then
+                                    docker logs --tail 50 zaiqa-backend
+                                    exit 1
+                                fi
 
-                    if [ "$BACKEND_HEALTHY" != "true" ]; then
-                        docker logs --tail 50 zaiqa-backend
-                        echo "Backend health check timed out."
-                        exit 1
-                    fi
+                                sleep 5
+                            done
 
-                    echo "Deploying frontend..."
-                    docker compose up -d --no-deps frontend
+                            if [ "$BACKEND_HEALTHY" != "true" ]; then
+                                docker logs --tail 50 zaiqa-backend
+                                echo "ERROR: Backend health check timed out."
+                                exit 1
+                            fi
 
-                    echo "Checking application..."
-                    curl -fsS http://localhost/api/health
+                            echo "Deploying frontend..."
+                            docker compose up -d --no-deps --force-recreate frontend
 
-                    echo ""
-                    docker compose ps
+                            echo "Checking frontend response..."
+                            curl -fsS http://localhost/ -o /dev/null
 
-                    echo "Zaiqa deployment completed successfully."
-                '''
+                            echo "Checking API and database..."
+                            API_RESPONSE=$(curl -fsS http://localhost/api/health)
+                            echo "$API_RESPONSE"
+
+                            echo "$API_RESPONSE" | grep -q '"success":true'
+                            echo "$API_RESPONSE" | grep -q '"db":"connected"'
+
+                            echo "Checking final container status..."
+                            docker compose ps
+
+                            echo "Recording successful deployment..."
+                            sudo -n /usr/local/sbin/zaiqa-record-successful-commit "$NEW_COMMIT"
+
+                            echo "Zaiqa deployment completed successfully."
+                        '''
+                    } catch (Exception deploymentError) {
+                        echo 'DEPLOYMENT FAILED. Starting automatic rollback.'
+
+                        try {
+                            sh '''
+                                set -eu
+                                sudo -n /usr/local/sbin/zaiqa-rollback-last
+                            '''
+
+                            echo 'Automatic rollback completed successfully.'
+                        } catch (Exception rollbackError) {
+                            echo "CRITICAL: Automatic rollback also failed: ${rollbackError.getMessage()}"
+                        }
+
+                        throw deploymentError
+                    }
+                }
             }
         }
     }
@@ -120,7 +152,7 @@ pipeline {
         }
 
         failure {
-            echo 'Zaiqa pipeline failed. Check the Jenkins console output.'
+            echo 'Pipeline failed. Check the Jenkins console output and rollback result.'
         }
     }
 }
