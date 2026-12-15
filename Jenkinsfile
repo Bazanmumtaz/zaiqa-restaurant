@@ -107,6 +107,28 @@ pipeline {
                             echo "Deploying frontend..."
                             docker compose up -d --no-deps --force-recreate frontend
 
+                            echo "Waiting for application readiness..."
+
+                            APP_READY=false
+
+                            for attempt in $(seq 1 30); do
+                                if curl -fsS --max-time 5 http://localhost/api/health -o /dev/null; then
+                                    APP_READY=true
+                                    echo "Application is responding successfully."
+                                    break
+                                fi
+
+                                echo "Application not ready yet. Attempt $attempt/30"
+                                sleep 2
+                            done
+
+                            if [ "$APP_READY" != "true" ]; then
+                                docker logs --tail 80 zaiqa-frontend
+                                docker logs --tail 80 zaiqa-backend
+                                echo "ERROR: Application readiness check failed."
+                                exit 1
+                            fi
+
                             echo "Checking frontend response..."
                             curl -fsS http://localhost/ -o /dev/null
 
