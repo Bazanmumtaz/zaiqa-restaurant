@@ -7,7 +7,7 @@ const { handleValidationErrors, registerValidation, loginValidation } = require(
 const router = express.Router();
 
 function signToken(user) {
-  return jwt.sign({ id: user.id, email: user.email, role: user.role }, process.env.JWT_SECRET || 'change-me-in-production', { expiresIn: process.env.JWT_EXPIRES_IN || '7d' });
+  return jwt.sign({ id: user.id, email: user.email, role: user.role }, process.env.JWT_SECRET, { expiresIn: process.env.JWT_EXPIRES_IN || '7d' });
 }
 function publicUser(row) {
   return { id: row.id, name: row.name, email: row.email, role: row.role, phone: row.phone || null, address: row.address || null, is_active: !!row.is_active, created_at: row.created_at };

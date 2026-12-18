@@ -25,7 +25,7 @@ function attachRealtime(httpServer) {
     const token = socket.handshake.auth && socket.handshake.auth.token;
     if (!token) return next(new Error('Authentication required: missing token'));
     try {
-      const decoded = jwt.verify(token, process.env.JWT_SECRET || 'change-me-in-production');
+      const decoded = jwt.verify(token, process.env.JWT_SECRET);
       socket.user = { id: decoded.id, email: decoded.email, role: decoded.role };
       return next();
     } catch (err) {

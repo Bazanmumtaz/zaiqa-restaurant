@@ -5,7 +5,7 @@ function auth(req, res, next) {
   const token = parts.length === 2 && parts[0] === 'Bearer' ? parts[1] : null;
   if (!token) return res.status(401).json({ success: false, message: 'Authentication required: missing token' });
   try {
-    const decoded = jwt.verify(token, process.env.JWT_SECRET || 'change-me-in-production');
+    const decoded = jwt.verify(token, process.env.JWT_SECRET);
     req.user = { id: decoded.id, email: decoded.email, role: decoded.role };
     return next();
   } catch (err) {

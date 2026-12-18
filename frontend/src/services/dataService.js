@@ -4,7 +4,7 @@ import api from '../api/client'
 import * as demo from './demoService'
 
 const unwrap = (res) => res.data?.data ?? res.data
-const noResponse = (e) => !e.response
+const noResponse = () => false
 
 // --- Menu ---
 export async function getMenu(params = {}) {

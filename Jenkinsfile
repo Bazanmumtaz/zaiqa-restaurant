@@ -4,13 +4,24 @@ pipeline {
     options {
         timestamps()
         disableConcurrentBuilds()
+        skipDefaultCheckout(true)
         timeout(time: 30, unit: 'MINUTES')
+    }
+
+    environment {
+        IMAGE_REPO = 'bazanmumtaz/zaiqa-restaurant'
     }
 
     stages {
         stage('Checkout') {
             steps {
                 checkout scm
+                script {
+                    env.IMAGE_TAG = sh(
+                        script: 'git rev-parse --short=12 HEAD',
+                        returnStdout: true
+                    ).trim() + "-${env.BUILD_NUMBER}"
+                }
             }
         }
 
@@ -18,12 +29,16 @@ pipeline {
             steps {
                 sh '''
                     set -eu
-
                     docker run --rm \
-                        -v "$WORKSPACE/backend:/app" \
-                        -w /app \
-                        node:20-alpine \
-                        sh -c 'npm ci && npm test'
+                      -v "$WORKSPACE/backend:/source:ro" \
+                      node:24-alpine sh -c '
+                        set -e
+                        mkdir /test
+                        cp -r /source/. /test/
+                        cd /test
+                        npm ci --no-audit --no-fund
+                        npm test
+                      '
                 '''
             }
         }
@@ -32,149 +47,200 @@ pipeline {
             steps {
                 sh '''
                     set -eu
-
                     docker run --rm \
-                        -v "$WORKSPACE/frontend:/app" \
-                        -w /app \
-                        node:20-alpine \
-                        sh -c 'npm ci && npm test'
+                      -e CI=true \
+                      -v "$WORKSPACE/frontend:/source:ro" \
+                      node:24-alpine sh -c '
+                        set -e
+                        mkdir /test
+                        cp -r /source/. /test/
+                        cd /test
+                        npm ci --no-audit --no-fund
+                        npm test
+                      '
                 '''
             }
         }
 
-        stage('Deploy to EC2') {
+        stage('Docker Build') {
             steps {
-                script {
-                    try {
-                        sh '''
-                            set -eu
+                sh '''
+                    set -eu
 
-                            DEPLOY_DIR=/home/ubuntu/zaiqa-restaurant
+                    docker build \
+                      -t "$IMAGE_REPO:backend-$IMAGE_TAG" \
+                      ./backend
 
-                            echo "Updating production source..."
-                            sudo -n /usr/local/sbin/zaiqa-update-source
+                    docker build \
+                      -t "$IMAGE_REPO:frontend-$IMAGE_TAG" \
+                      ./frontend
+                '''
+            }
+        }
 
-                            cd "$DEPLOY_DIR"
+        stage('Trivy Security Scan') {
+            steps {
+                sh '''
+                    set -eu
+                    mkdir -p reports
 
-                            NEW_COMMIT=$(git rev-parse HEAD)
-                            echo "Deployment commit: $NEW_COMMIT"
+                    for COMPONENT in backend frontend; do
+                        docker run --rm \
+                          -v /var/run/docker.sock:/var/run/docker.sock \
+                          -v zaiqa-trivy-cache:/root/.cache/trivy \
+                          aquasec/trivy:latest image \
+                          --scanners vuln,secret \
+                          --severity HIGH,CRITICAL \
+                          --exit-code 0 \
+                          --format json \
+                          "$IMAGE_REPO:$COMPONENT-$IMAGE_TAG" \
+                          > "reports/trivy-$COMPONENT.json"
 
-                            echo "Validating Docker Compose..."
-                            docker compose config -q
-
-                            echo "Checking MySQL health..."
-                            DB_STATUS=$(docker inspect --format '{{.State.Health.Status}}' zaiqa-db)
-
-                            if [ "$DB_STATUS" != "healthy" ]; then
-                                echo "ERROR: MySQL is not healthy."
-                                exit 1
-                            fi
-
-                            echo "Building backend..."
-                            docker compose build backend
-
-                            echo "Building frontend..."
-                            docker compose build frontend
-
-                            echo "Deploying backend..."
-                            docker compose up -d --no-deps --force-recreate backend
-
-                            echo "Waiting for backend health..."
-                            BACKEND_HEALTHY=false
-
-                            for attempt in $(seq 1 60); do
-                                STATUS=$(docker inspect --format '{{.State.Health.Status}}' zaiqa-backend)
-
-                                if [ "$STATUS" = "healthy" ]; then
-                                    BACKEND_HEALTHY=true
-                                    break
-                                fi
-
-                                if [ "$STATUS" = "unhealthy" ]; then
-                                    docker logs --tail 50 zaiqa-backend
-                                    exit 1
-                                fi
-
-                                sleep 5
-                            done
-
-                            if [ "$BACKEND_HEALTHY" != "true" ]; then
-                                docker logs --tail 50 zaiqa-backend
-                                echo "ERROR: Backend health check timed out."
-                                exit 1
-                            fi
-
-                            echo "Deploying frontend..."
-                            docker compose up -d --no-deps --force-recreate frontend
-
-                            echo "Waiting for application readiness..."
-
-                            APP_READY=false
-
-                            for attempt in $(seq 1 30); do
-                                if curl -fsS --max-time 5 http://localhost/api/health -o /dev/null; then
-                                    APP_READY=true
-                                    echo "Application is responding successfully."
-                                    break
-                                fi
-
-                                echo "Application not ready yet. Attempt $attempt/30"
-                                sleep 2
-                            done
-
-                            if [ "$APP_READY" != "true" ]; then
-                                docker logs --tail 80 zaiqa-frontend
-                                docker logs --tail 80 zaiqa-backend
-                                echo "ERROR: Application readiness check failed."
-                                exit 1
-                            fi
-
-                            echo "Checking frontend response..."
-                            curl -fsS http://localhost/ -o /dev/null
-
-                            echo "Checking API and database..."
-                            API_RESPONSE=$(curl -fsS http://localhost/api/health)
-                            echo "$API_RESPONSE"
-
-                            echo "$API_RESPONSE" | grep -q '"success":true'
-                            echo "$API_RESPONSE" | grep -q '"db":"connected"'
-
-                            echo "Checking final container status..."
-                            docker compose ps
-
-                            echo "Recording successful deployment..."
-                            sudo -n /usr/local/sbin/zaiqa-record-successful-commit "$NEW_COMMIT"
-
-                            echo "Zaiqa deployment completed successfully."
-                        '''
-                    } catch (Exception deploymentError) {
-                        echo 'DEPLOYMENT FAILED. Starting automatic rollback.'
-
-                        try {
-                            sh '''
-                                set -eu
-                                sudo -n /usr/local/sbin/zaiqa-rollback-last
-                            '''
-
-                            echo 'Automatic rollback completed successfully.'
-                        } catch (Exception rollbackError) {
-                            echo "CRITICAL: Automatic rollback also failed: ${rollbackError.getMessage()}"
-                        }
-
-                        throw deploymentError
-                    }
+                        python3 -c '
+import json,sys
+d=json.load(open(sys.argv[1]))
+v=[v for r in d.get("Results",[]) for v in r.get("Vulnerabilities",[])]
+s=[s for r in d.get("Results",[]) for s in r.get("Secrets",[])]
+print("HIGH:",sum(x.get("Severity")=="HIGH" for x in v))
+print("CRITICAL:",sum(x.get("Severity")=="CRITICAL" for x in v))
+print("Secrets:",len(s))
+if s or any(x.get("Severity")=="CRITICAL" for x in v):
+    sys.exit("Security gate failed")
+' "reports/trivy-$COMPONENT.json"
+                    done
+                '''
+            }
+            post {
+                always {
+                    archiveArtifacts artifacts: 'reports/trivy-*.json',
+                                     allowEmptyArchive: true
                 }
+            }
+        }
+
+        stage('Push to Docker Hub') {
+            steps {
+                withCredentials([
+                    usernamePassword(
+                        credentialsId: 'dockerhub-credentials',
+                        usernameVariable: 'DOCKER_USER',
+                        passwordVariable: 'DOCKER_TOKEN'
+                    )
+                ]) {
+                    sh '''
+                        set +x
+                        set -eu
+                        umask 077
+
+                        export DOCKER_CONFIG=$(mktemp -d)
+                        trap 'rm -rf "$DOCKER_CONFIG"' EXIT
+
+                        printf '%s' "$DOCKER_TOKEN" | \
+                          docker login \
+                            -u "$DOCKER_USER" \
+                            --password-stdin
+
+                        docker push "$IMAGE_REPO:backend-$IMAGE_TAG"
+                        docker push "$IMAGE_REPO:frontend-$IMAGE_TAG"
+
+                        docker image inspect \
+                          "$IMAGE_REPO:backend-$IMAGE_TAG" \
+                          --format '{{index .RepoDigests 0}}' \
+                          > backend-image.txt
+
+                        docker image inspect \
+                          "$IMAGE_REPO:frontend-$IMAGE_TAG" \
+                          --format '{{index .RepoDigests 0}}' \
+                          > frontend-image.txt
+                    '''
+                }
+            }
+        }
+
+        stage('Deploy to Kubernetes') {
+            steps {
+                sh '''
+                    set -eu
+                    umask 077
+
+                    export KUBECONFIG=$(mktemp)
+                    trap 'rm -f "$KUBECONFIG"' EXIT
+
+                    sudo -n /usr/local/sbin/zaiqa-jenkins-kubeconfig \
+                      > "$KUBECONFIG"
+
+                    OLD_BACKEND=$(kubectl -n zaiqa get deployment zaiqa-backend \
+                      -o jsonpath='{.spec.template.spec.containers[0].image}')
+
+                    OLD_FRONTEND=$(kubectl -n zaiqa get deployment zaiqa-frontend \
+                      -o jsonpath='{.spec.template.spec.containers[0].image}')
+
+                    NEW_BACKEND=$(cat backend-image.txt)
+                    NEW_FRONTEND=$(cat frontend-image.txt)
+
+                    test -n "$NEW_BACKEND"
+                    test -n "$NEW_FRONTEND"
+
+                    verify_health() {
+                        kubectl -n zaiqa rollout status \
+                          deployment/zaiqa-backend --timeout=180s &&
+                        kubectl -n zaiqa rollout status \
+                          deployment/zaiqa-frontend --timeout=180s &&
+                        kubectl -n zaiqa get deployment \
+                          zaiqa-backend zaiqa-frontend -o json |
+                        python3 -c '
+import json,sys
+d=json.load(sys.stdin)
+assert len(d["items"])==2
+for item in d["items"]:
+    assert item["status"].get("readyReplicas",0)==item["spec"]["replicas"]
+    print(item["metadata"]["name"],"Ready")
+'
+                    }
+
+                    deploy() {
+                        kubectl -n zaiqa set image \
+                          deployment/zaiqa-backend \
+                          backend="$NEW_BACKEND" &&
+                        kubectl -n zaiqa rollout status \
+                          deployment/zaiqa-backend --timeout=180s &&
+                        kubectl -n zaiqa set image \
+                          deployment/zaiqa-frontend \
+                          frontend="$NEW_FRONTEND" &&
+                        verify_health
+                    }
+
+                    if deploy; then
+                        echo "Kubernetes deployment successful."
+                    else
+                        echo "Deployment failed. Restoring previous images."
+
+                        kubectl -n zaiqa set image \
+                          deployment/zaiqa-backend \
+                          backend="$OLD_BACKEND"
+
+                        kubectl -n zaiqa set image \
+                          deployment/zaiqa-frontend \
+                          frontend="$OLD_FRONTEND"
+
+                        verify_health
+
+                        echo "Rollback completed."
+                        exit 1
+                    fi
+
+                    kubectl -n zaiqa get pods
+                '''
             }
         }
     }
 
     post {
         success {
-            echo 'Zaiqa deployment successful!'
+            echo 'Zaiqa Kubernetes CI/CD completed successfully!'
         }
-
         failure {
-            echo 'Pipeline failed. Check the Jenkins console output and rollback result.'
+            echo 'Pipeline failed. Review the console output.'
         }
     }
 }

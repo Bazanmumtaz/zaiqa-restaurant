@@ -1,0 +1,90 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: backend
+  namespace: zaiqa
+spec:
+  type: ClusterIP
+  selector:
+    app: zaiqa-backend
+  ports:
+    - name: http
+      port: 5000
+      targetPort: 5000
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: zaiqa-backend
+  namespace: zaiqa
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: zaiqa-backend
+  template:
+    metadata:
+      labels:
+        app: zaiqa-backend
+    spec:
+      automountServiceAccountToken: false
+      imagePullSecrets:
+        - name: dockerhub-secret
+      containers:
+        - name: backend
+          image: bazanmumtaz/zaiqa-restaurant@sha256:a2df2d5a2f3878489bee59a7359412a9685dc8272382fecc62b75f295840798f
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 5000
+          env:
+            - name: NODE_ENV
+              value: production
+            - name: PORT
+              value: "5000"
+            - name: DB_HOST
+              value: db
+            - name: DB_PORT
+              value: "3306"
+            - name: DB_USER
+              value: zaiqa
+            - name: DB_NAME
+              value: restaurant_db
+            - name: FRONTEND_URL
+              value: http://localhost:30080
+            - name: DB_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: zaiqa-app-secret
+                  key: MYSQL_PASSWORD
+            - name: JWT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: zaiqa-app-secret
+                  key: JWT_SECRET
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi
+          startupProbe:
+            httpGet:
+              path: /api/health
+              port: 5000
+            periodSeconds: 5
+            failureThreshold: 30
+          readinessProbe:
+            exec:
+              command:
+                - node
+                - -e
+                - "fetch('http://127.0.0.1:5000/api/health').then(r=>r.json()).then(j=>process.exit(j.success===true&&j.db==='connected'?0:1)).catch(()=>process.exit(1))"
+            periodSeconds: 10
+            timeoutSeconds: 5
+          livenessProbe:
+            httpGet:
+              path: /api/health
+              port: 5000
+            periodSeconds: 20
+            failureThreshold: 3

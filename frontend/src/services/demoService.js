@@ -4,8 +4,8 @@ import { seedState } from '../data/demoData'
 const KEY = 'zaiqa_demo'
 export const DEMO_KEY = KEY
 
-export function isDemoMode() { return localStorage.getItem('zaiqa_demo_mode') === '1' }
-export function enableDemoMode() { localStorage.setItem('zaiqa_demo_mode', '1'); if (!localStorage.getItem(KEY)) localStorage.setItem(KEY, JSON.stringify(seedState())) }
+export function isDemoMode() { return false }
+export function enableDemoMode() { throw new Error('Demo mode is disabled.') }
 export function disableDemoMode() { localStorage.removeItem('zaiqa_demo_mode') }
 export function resetDemo() { localStorage.setItem(KEY, JSON.stringify(seedState())) }
 

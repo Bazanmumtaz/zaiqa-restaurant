@@ -70,10 +70,37 @@ router.get('/coupons/validate', auth, async (req, res, next) => {
 
 
 // GET /api/orders/:id — owner or staff/admin
-router.get('/:id', auth, idParam(), async (req, res, next) => {
+router.get('/:id', auth, async (req, res, next) => {
   try {
     const pool = getPool();
-    const order = await orderWithItems(pool, req.params.id);
+    const identifier = req.params.id;
+
+    let orderId;
+
+    if (/^[1-9][0-9]*$/.test(identifier)) {
+      orderId = identifier;
+    } else if (/^ORD-[0-9]+$/.test(identifier)) {
+      const [matches] = await pool.query(
+        'SELECT id FROM orders WHERE order_number = ?',
+        [identifier]
+      );
+
+      if (matches.length === 0) {
+        return res.status(404).json({
+          success: false,
+          message: 'Order not found'
+        });
+      }
+
+      orderId = matches[0].id;
+    } else {
+      return res.status(400).json({
+        success: false,
+        message: 'Invalid order identifier'
+      });
+    }
+
+    const order = await orderWithItems(pool, orderId);
     if (!order) return res.status(404).json({ success: false, message: 'Order not found' });
     if (req.user.role === 'customer' && order.user_id !== req.user.id) return res.status(403).json({ success: false, message: 'Forbidden' });
     return res.json({ success: true, data: order });

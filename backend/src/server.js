@@ -38,6 +38,36 @@ app.use(notFound);
 app.use(errorHandler);
 
 async function start() {
+  const requiredEnv = [
+    'DB_HOST',
+    'DB_PORT',
+    'DB_USER',
+    'DB_PASSWORD',
+    'DB_NAME',
+    'JWT_SECRET'
+  ];
+
+  const missing = requiredEnv.filter(
+    key => !process.env[key] || !process.env[key].trim()
+  );
+
+  if (missing.length > 0) {
+    throw new Error(
+      'Missing required environment variables: ' + missing.join(', ')
+    );
+  }
+
+  if (
+    process.env.JWT_SECRET.length < 32 ||
+    process.env.JWT_SECRET === 'change-me-in-production'
+  ) {
+    throw new Error('JWT_SECRET must be securely configured');
+  }
+
+  if (process.env.DB_PASSWORD === 'change-me') {
+    throw new Error('DB_PASSWORD must be securely configured');
+  }
+
   const connected = await testConnection();
   if (connected) console.log('[db] MySQL connected');
   else console.warn('[db] WARNING: MySQL connection failed — server will still start, but /api/* routes that need the database will return errors until MySQL is available. Check DB_HOST/DB_PORT/DB_USER/DB_PASSWORD/DB_NAME in .env and that MySQL is running, then run database/schema.sql + database/seed.sql.');

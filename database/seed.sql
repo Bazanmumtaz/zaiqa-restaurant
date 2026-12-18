@@ -13,12 +13,12 @@
 USE restaurant_db;
 
 INSERT INTO users (id, name, email, password_hash, role, phone, address) VALUES
-  (1, 'Restaurant Owner', 'admin@demo.pk', '$2a$10$/eH0LZ5hKb.8NcxkiEvKROE2Om/LtVKGeDVtxWIEcpoJZc0f6ju8O', 'admin', '0300-1111111', 'Main Boulevard, Lahore'),
-  (2, 'Ayesha Khan', 'staff@demo.pk', '$2a$10$/eH0LZ5hKb.8NcxkiEvKROE2Om/LtVKGeDVtxWIEcpoJZc0f6ju8O', 'staff', '0300-2222222', 'Gulberg, Lahore'),
-  (3, 'Bilal Ahmed', 'bilal@demo.pk', '$2a$10$/eH0LZ5hKb.8NcxkiEvKROE2Om/LtVKGeDVtxWIEcpoJZc0f6ju8O', 'staff', '0300-3333333', 'Model Town, Lahore'),
-  (4, 'Ahmed Raza', 'customer@demo.pk', '$2a$10$/eH0LZ5hKb.8NcxkiEvKROE2Om/LtVKGeDVtxWIEcpoJZc0f6ju8O', 'customer', '0300-4444444', 'DHA Phase 5, Lahore'),
-  (5, 'Sara Malik', 'sara@demo.pk', '$2a$10$/eH0LZ5hKb.8NcxkiEvKROE2Om/LtVKGeDVtxWIEcpoJZc0f6ju8O', 'customer', '0300-5555555', 'Johar Town, Lahore'),
-  (6, 'Usman Tariq', 'usman@demo.pk', '$2a$10$/eH0LZ5hKb.8NcxkiEvKROE2Om/LtVKGeDVtxWIEcpoJZc0f6ju8O', 'customer', '0300-6666666', 'Cantt, Lahore')
+  (1, 'Restaurant Owner', 'admin@demo.pk', '$2a$12$ZmtdOG1.scKNa.qg7LQjA.7T6SGHPZWKU.SK5H/2LBORZjGWCD5aG', 'admin', '0300-1111111', 'Main Boulevard, Lahore'),
+  (2, 'Ayesha Khan', 'staff@demo.pk', '$2a$12$iL6M7NfRI2Rm.6N3gL4H5..MNc9oY70VOBqUFq/mKZ/YeJF9Ew1D2', 'staff', '0300-2222222', 'Gulberg, Lahore'),
+  (3, 'Bilal Ahmed', 'bilal@demo.pk', '$2a$12$XUzuIWRNJUfo4WFdwYEkD.bi0ZlsIXZH5zq/qRi8qmaSU4zkA0aj2', 'staff', '0300-3333333', 'Model Town, Lahore'),
+  (4, 'Ahmed Raza', 'customer@demo.pk', '$2a$12$rmvE49vqgX3Rf1H3LOH5LenCNz5hoTtMaYaBBrtWA36mMLwf5R6SK', 'customer', '0300-4444444', 'DHA Phase 5, Lahore'),
+  (5, 'Sara Malik', 'sara@demo.pk', '$2a$12$fTPIX2fO3MoA5ZPmkDTgGeFXqqLLf0kmn4cgUOThzZHa1Js8RaEM.', 'customer', '0300-5555555', 'Johar Town, Lahore'),
+  (6, 'Usman Tariq', 'usman@demo.pk', '$2a$12$kPffcJAW6156ZkWNif2Jtu3lx4yhfjBpIBwQr6D7pJ36nZXhw4RxG', 'customer', '0300-6666666', 'Cantt, Lahore')
 ON DUPLICATE KEY UPDATE name = VALUES(name), role = VALUES(role);
 
 INSERT INTO categories (id, name, slug, description) VALUES
