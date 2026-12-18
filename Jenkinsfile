@@ -233,6 +233,74 @@ for item in d["items"]:
                 '''
             }
         }
+
+        stage('Selenium Automation') {
+            steps {
+                dir('selenium-tests') {
+                    dir('reports') {
+                        deleteDir()
+                    }
+
+                    dir('screenshots') {
+                        deleteDir()
+                    }
+
+                    sh '''
+                        set -eu
+                        umask 077
+
+                        export KUBECONFIG=$(mktemp)
+                        trap 'rm -f "$KUBECONFIG"' EXIT
+
+                        sudo -n /usr/local/sbin/zaiqa-jenkins-kubeconfig                           > "$KUBECONFIG"
+
+                        FRONTEND_IP=$(kubectl -n zaiqa get svc frontend                           -o jsonpath='{.spec.clusterIP}')
+
+                        test -n "$FRONTEND_IP"
+                        test "$FRONTEND_IP" != "None"
+
+                        export ZAIQA_BASE_URL="http://$FRONTEND_IP"
+
+                        echo "Testing: $ZAIQA_BASE_URL"
+
+                        PYTHON=/var/lib/jenkins/zaiqa-selenium/venv/bin/python
+
+                        "$PYTHON" -m pip install -r requirements.txt
+                        "$PYTHON" -m pip check
+
+                        mkdir -p reports screenshots
+
+                        curl -fsS --max-time 10                           "$ZAIQA_BASE_URL/api/health"                           > reports/application-health.json
+
+                        "$PYTHON" -c '
+import json
+with open("reports/application-health.json") as f:
+    data = json.load(f)
+assert data.get("success") is True
+assert data.get("db") == "connected"
+print("Application and database are healthy.")
+'
+
+                        "$PYTHON" -m pytest -v -s                           test_browser.py test_zaiqa.py                           --html=reports/zaiqa-selenium-report.html                           --self-contained-html                           --junitxml=reports/zaiqa-junit.xml
+                    '''
+                }
+            }
+
+            post {
+                always {
+                    archiveArtifacts(
+                        artifacts: 'selenium-tests/reports/*,selenium-tests/screenshots/*.png',
+                        allowEmptyArchive: true
+                    )
+
+                    junit(
+                        testResults: 'selenium-tests/reports/zaiqa-junit.xml',
+                        allowEmptyResults: false
+                    )
+                }
+            }
+        }
+
     }
 
     post {
