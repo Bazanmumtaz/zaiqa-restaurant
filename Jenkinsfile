@@ -62,6 +62,55 @@ pipeline {
             }
         }
 
+        stage('SonarQube Analysis') {
+            steps {
+                withCredentials([
+                    string(
+                        credentialsId: 'sonarqube-token',
+                        variable: 'SONAR_TOKEN'
+                    )
+                ]) {
+                    sh '''
+                        set +x
+                        set -eu
+
+                        RAM=$(awk '/^MemAvailable:/ {print int($2/1024)}' /proc/meminfo)
+                        DISK=$(df -Pm / | awk 'NR==2 {print $4}')
+
+                        echo "Available RAM: ${RAM} MiB"
+                        echo "Available disk: ${DISK} MiB"
+
+                        if [ "$RAM" -lt 2560 ] || [ "$DISK" -lt 4096 ]; then
+                            echo "Insufficient resources for SonarQube analysis."
+                            exit 1
+                        fi
+
+                        curl -fsS --max-time 10 \\
+                          http://127.0.0.1:9000/api/system/status |
+                          grep -Eq '"status"[[:space:]]*:[[:space:]]*"UP"'
+
+                        docker run --rm \\
+                          --network host \\
+                          --memory=2g \\
+                          --cpus=1 \\
+                          --user "$(id -u):$(id -g)" \\
+                          -e HOME=/tmp \\
+                          -e SONAR_USER_HOME=/tmp/.sonar \\
+                          -e SONAR_TOKEN \\
+                          -e SONAR_HOST_URL=http://127.0.0.1:9000 \\
+                          -e SONAR_SCANNER_JAVA_OPTS="-Xmx512m" \\
+                          -v "$WORKSPACE:/usr/src" \\
+                          -w /usr/src \\
+                          sonarsource/sonar-scanner-cli@sha256:8bb84373f00346f9a579adb7ccb2999f8cd050ab7167fa9ae08a16069de03c84 \\
+                          -Dsonar.qualitygate.wait=true \\
+                          -Dsonar.qualitygate.timeout=300
+
+                        echo "SonarQube analysis and Quality Gate passed."
+                    '''
+                }
+            }
+        }
+
         stage('Docker Build') {
             steps {
                 sh '''
