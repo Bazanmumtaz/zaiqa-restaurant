@@ -102,7 +102,7 @@ pipeline {
                           -v "$WORKSPACE:/usr/src" \\
                           -w /usr/src \\
                           sonarsource/sonar-scanner-cli@sha256:8bb84373f00346f9a579adb7ccb2999f8cd050ab7167fa9ae08a16069de03c84 \\
-                          -Dsonar.qualitygate.wait=true \\
+                          -Dsonar.working.directory=/tmp/zaiqa-scannerwork -Dsonar.qualitygate.wait=true \\
                           -Dsonar.qualitygate.timeout=300
 
                         echo "SonarQube analysis and Quality Gate passed."
